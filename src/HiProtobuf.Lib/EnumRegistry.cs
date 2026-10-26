@@ -12,6 +12,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using Google.Protobuf.Reflection;
 using OfficeOpenXml;
 using OfficeOpenXml.Table;
@@ -163,9 +164,12 @@ namespace HiProtobuf.Lib
                 info.RedirectStandardOutput = true;
                 using (Process process = Process.Start(info))
                 {
-                    string error = process.StandardError.ReadToEnd();
-                    string output = process.StandardOutput.ReadToEnd();
+                    Task<string> errorTask = process.StandardError.ReadToEndAsync();
+                    Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
                     process.WaitForExit();
+                    Task.WaitAll(errorTask, outputTask);
+                    string error = errorTask.Result;
+                    string output = outputTask.Result;
                     if (process.ExitCode != 0 || !File.Exists(descriptorPath))
                     {
                         throw new InvalidDataException("读取枚举 proto 失败：" + error + output);

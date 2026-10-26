@@ -6,6 +6,7 @@
  ****************************************************************************/
 
 using System.IO;
+using System.Threading.Tasks;
 
 namespace HiProtobuf.Lib
 {
@@ -70,31 +71,38 @@ namespace HiProtobuf.Lib
 
         internal static string Run(string fileName, string arguments)
         {
-            System.Diagnostics.Process process = new System.Diagnostics.Process();
-            process.StartInfo.FileName = fileName;
-            process.StartInfo.Arguments = arguments ?? string.Empty;
-            process.StartInfo.UseShellExecute = false;
-            process.StartInfo.CreateNoWindow = true;
-            process.StartInfo.RedirectStandardOutput = true;
-            process.StartInfo.RedirectStandardError = true;
-            process.StartInfo.StandardOutputEncoding = System.Text.Encoding.Default;
-            process.StartInfo.StandardErrorEncoding = System.Text.Encoding.Default;
-            process.Start();
-
-            var output = process.StandardOutput.ReadToEnd();
-            var error = process.StandardError.ReadToEnd();
-
-            process.WaitForExit();
-
-            if (process.ExitCode != 0)
+            using (System.Diagnostics.Process process = new System.Diagnostics.Process())
             {
-                return "ERROR(" + process.ExitCode + "): " + error + "\nOUTPUT: " + output;
+                process.StartInfo.FileName = fileName;
+                process.StartInfo.Arguments = arguments ?? string.Empty;
+                process.StartInfo.UseShellExecute = false;
+                process.StartInfo.CreateNoWindow = true;
+                process.StartInfo.RedirectStandardOutput = true;
+                process.StartInfo.RedirectStandardError = true;
+                process.StartInfo.StandardOutputEncoding = System.Text.Encoding.Default;
+                process.StartInfo.StandardErrorEncoding = System.Text.Encoding.Default;
+                process.Start();
+
+                // Drain both redirected streams concurrently. Reading them one after the other can
+                // deadlock when the child process fills the stream that is not being read yet.
+                Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
+                Task<string> errorTask = process.StandardError.ReadToEndAsync();
+
+                process.WaitForExit();
+                Task.WaitAll(outputTask, errorTask);
+
+                string output = outputTask.Result;
+                string error = errorTask.Result;
+                if (process.ExitCode != 0)
+                {
+                    return "ERROR(" + process.ExitCode + "): " + error + "\nOUTPUT: " + output;
+                }
+                if (!string.IsNullOrEmpty(error))
+                {
+                    return output + "\nSTDERR: " + error;
+                }
+                return output;
             }
-            if (!string.IsNullOrEmpty(error))
-            {
-                return output + "\nSTDERR: " + error;
-            }
-            return output;
         }
     }
 }
