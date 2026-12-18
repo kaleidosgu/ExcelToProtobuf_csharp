@@ -54,6 +54,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="CommonTests.cs" />
+    <Compile Include="DataHandlerTests.cs" />
     <Compile Include="LanguageGeneraterTests.cs" />
     <Compile Include="LocalizationRegistryTests.cs" />
     <Compile Include="UnitTest1.cs" />

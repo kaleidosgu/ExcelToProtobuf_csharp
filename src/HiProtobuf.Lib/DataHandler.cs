@@ -38,16 +38,54 @@ namespace HiProtobuf.Lib
         public DataHandler(EnumRegistry enumRegistry = null)
         {
             _enumRegistry = enumRegistry;
-            var folder = Settings.Export_Folder + Settings.dat_folder;
-            if (Directory.Exists(folder))
-            {
-                Directory.Delete(folder, true);
-            }
-            Directory.CreateDirectory(folder);
+            ResetDataDirectory(Settings.Export_Folder + Settings.dat_folder);
 
             var locFolder = Settings.Export_Folder + Settings.localization_folder;
             // Don't delete localization folder to preserve existing localization.json
             Directory.CreateDirectory(locFolder);
+        }
+
+        internal static void ResetDataDirectory(string path) {
+            const int maxAttempts = 5;
+            const int delayMilliseconds = 200;
+            string folder = Path.GetFullPath(path);
+            for (int attempt = 1; ; attempt++) {
+                try {
+                    DirectoryInfo directory = new DirectoryInfo(folder);
+                    if (directory.Exists) {
+                        ClearReadOnlyDataFiles(directory);
+                        directory.Delete(true);
+                    }
+                    Directory.CreateDirectory(folder);
+                    return;
+                }
+                catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException) {
+                    string detail = $"清理数据目录失败，目录 {folder}，HRESULT 0x{ex.HResult:X8}，{ex.Message}";
+                    // Windows 可能在其他进程短暂访问文件时返回拒绝访问、共享冲突或锁冲突。
+                    bool retryable = ex is UnauthorizedAccessException ||
+                        ex.HResult == unchecked((int)0x80070020) || ex.HResult == unchecked((int)0x80070021);
+                    if (!retryable || attempt >= maxAttempts) {
+                        Log.Error($"{detail} 请检查删除权限及文件占用情况。");
+                        throw;
+                    }
+                    Log.Warning($"{detail} {delayMilliseconds} 毫秒后重试（{attempt}/{maxAttempts - 1}）。");
+                    Thread.Sleep(delayMilliseconds);
+                }
+            }
+        }
+
+        private static void ClearReadOnlyDataFiles(DirectoryInfo directory) {
+            // 只修改本工具生成的数据文件，不跟随目录联接或符号链接。
+            if ((directory.Attributes & FileAttributes.ReparsePoint) != 0) {
+                return;
+            }
+            foreach (FileInfo file in directory.GetFiles("Excel_*.dat")) {
+                if (file.IsReadOnly && (file.Attributes & FileAttributes.ReparsePoint) == 0 &&
+                    string.Equals(file.Extension, ".dat", StringComparison.OrdinalIgnoreCase)) {
+                    Log.Warning($"清除旧数据文件的只读属性：{file.FullName}");
+                    file.IsReadOnly = false;
+                }
+            }
         }
 
         public void Process()
